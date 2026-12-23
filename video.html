@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Baby Eyes — HTML ASCII Studio</title>
+  <style>
+    :root {
+      --bg: #07090d;
+      --panel: #111622;
+      --border: #243047;
+      --text: #e6edf7;
+      --muted: #8fa1bd;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    button, select, label.btn, input[type="range"] {
+      background: #182235;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover, label.btn:hover { border-color: var(--accent); }
+    input[type="file"] { display: none; }
+    .range-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow: auto;
+    }
+    #ascii-stage {
+      margin: 0;
+      line-height: 1.05;
+      letter-spacing: 0.04em;
+      white-space: pre;
+      font-weight: 600;
+      user-select: all;
+    }
+    .status {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 6px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+    }
+    video, canvas { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>Eyes ASCII Renderer</strong>
+    <div class="controls">
+      <button id="togglePlay">Play / Pause</button>
+      <select id="mode">
+        <option value="color">Color (eyes_color)</option>
+        <option value="mono">Monochrome (eyes_real)</option>
+        <option value="matrix">Matrix Green (eyes_pro)</option>
+      </select>
+      <select id="charset">
+        <option value=" .:-=+*#%@">Standard</option>
+        <option value=" .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$">Detailed</option>
+        <option value=" ░▒▓█">Blocks</option>
+      </select>
+      <div class="range-wrap">
+        <span>Cols</span>
+        <input id="cols" type="range" min="60" max="220" value="130" />
+      </div>
+      <label class="btn">
+        Upload Video
+        <input id="fileInput" type="file" accept="video/*" />
+      </label>
+      <button id="camBtn">Webcam</button>
+    </div>
+  </header>
+
+  <main>
+    <pre id="ascii-stage">Loading eyes.mp4...</pre>
+  </main>
+
+  <div class="status" id="status">Source: ./eyes.mp4 (fallback: ./baby/eyes.mp4)</div>
+
+  <video id="video" src="./eyes.mp4" loop muted playsinline crossorigin="anonymous"></video>
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const stage = document.getElementById("ascii-stage");
+    const statusEl = document.getElementById("status");
+    const modeEl = document.getElementById("mode");
+    const charsetEl = document.getElementById("charset");
+    const colsEl = document.getElementById("cols");
+    const togglePlayBtn = document.getElementById("togglePlay");
+    const fileInput = document.getElementById("fileInput");
+    const camBtn = document.getElementById("camBtn");
+
+    let rafId = null;
+    let camStream = null;
+    let triedFallback = false;
+
+    video.addEventListener("error", () => {
+      if (!triedFallback && !camStream) {
+        triedFallback = true;
+        video.src = "./baby/eyes.mp4";
+        statusEl.textContent = "Trying fallback path: ./baby/eyes.mp4";
+      } else if (!camStream) {
+        statusEl.textContent = "eyes.mp4 nahi mila — 'Upload Video' ya 'Webcam' use karein.";
+      }
+    });
+
+    function stopCamera() {
+      if (camStream) {
+        camStream.getTracks().forEach(t => t.stop());
+        camStream = null;
+      }
+    }
+
+    togglePlayBtn.addEventListener("click", async () => {
+      if (video.paused) {
+        try { await video.play(); } catch (e) { statusEl.textContent = e.message; }
+      } else {
+        video.pause();
+      }
+    });
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      stopCamera();
+      video.srcObject = null;
+      video.src = URL.createObjectURL(file);
+      statusEl.textContent = `Loaded: ${file.name}`;
+      video.play().catch(() => {});
+    });
+
+    camBtn.addEventListener("click", async () => {
+      try {
+        stopCamera();
+        camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        video.srcObject = camStream;
+        statusEl.textContent = "Live Webcam ASCII";
+        await video.play();
+      } catch (err) {
+        statusEl.textContent = `Camera error: ${err.message}`;
+      }
+    });
+
+    function renderFrame() {
+      if (video.readyState >= 2) {
+        const cols = Number(colsEl.value);
+        const aspect = (video.videoHeight || 9) / (video.videoWidth || 16);
+        const rows = Math.max(20, Math.round(cols * aspect * 0.52));
+
+        canvas.width = cols;
+        canvas.height = rows;
+        ctx.drawImage(video, 0, 0, cols, rows);
+
+        const { data } = ctx.getImageData(0, 0, cols, rows);
+        const chars = charsetEl.value;
+        const mode = modeEl.value;
+        const fontSize = Math.max(5, Math.min(14, Math.floor(1100 / cols)));
+        stage.style.fontSize = `${fontSize}px`;
+
+        let output = "";
+        for (let y = 0; y < rows; y++) {
+          if (mode === "color") {
+            let line = "";
+            let prevColor = "";
+            for (let x = 0; x < cols; x++) {
+              const i = (y * cols + x) * 4;
+              const r = data[i], g = data[i + 1], b = data[i + 2];
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              const ch = chars[Math.min(chars.length - 1, Math.floor((lum / 255) * chars.length))];
+              const color = `rgb(${r},${g},${b})`;
+              if (color !== prevColor) {
+                if (prevColor) line += "</span>";
+                line += `<span style="color:${color}">`;
+                prevColor = color;
+              }
+              line += ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : ch === "&" ? "&amp;" : ch;
+            }
+            if (prevColor) line += "</span>";
+            output += line + "\n";
+          } else {
+            for (let x = 0; x < cols; x++) {
+              const i = (y * cols + x) * 4;
+              const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+              output += chars[Math.min(chars.length - 1, Math.floor((lum / 255) * chars.length))];
+            }
+            output += "\n";
+          }
+        }
+
+        if (mode === "color") {
+          stage.innerHTML = output;
+        } else if (mode === "matrix") {
+          stage.style.color = "#22c55e";
+          stage.textContent = output;
+        } else {
+          stage.style.color = "#e6edf7";
+          stage.textContent = output;
+        }
+      }
+      rafId = requestAnimationFrame(renderFrame);
+    }
+
+    video.addEventListener("loadeddata", () => {
+      video.play().catch(() => {});
+      if (!rafId) rafId = requestAnimationFrame(renderFrame);
+    });
+  </script>
+</body>
+</html>
